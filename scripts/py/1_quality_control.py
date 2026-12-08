@@ -150,7 +150,7 @@ with redirect_ctx:
     df1 = df_raw.copy()
     df1["TreeHistoryBillDbh_cm"] = df1["TreeHistoryBillDbh"] * 2.54
     df1["TreeHistoryBillHeight_m"] = df1["TreeHistoryBillHeight"] * 0.3048
-    df1["TreeHistoryDateWorked"] = pd.to_datetime(df1["TreeHistoryDateWorked"], errors="coerce")
+    df1["TreeHistoryDateWorked"] = pd.to_datetime(df1["TreeHistoryDateWorked"], format="ISO8601", errors="coerce")
     print("After conversion rows:", len(df1))
 
     # %% 2) remove missing/invalid values

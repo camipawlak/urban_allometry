@@ -58,16 +58,21 @@ wca_clean <- wca |>
 
 # Successive measurements of the same tree imply a DBH growth rate. Implausible
 # rates indicate a bad record (mis-measurement, mis-linked tree id, bad date), so
-# trees failing the screen are flagged here rather than in each model script, and
-# the models filter on `growth_qc_pass`. Computing it once keeps every model
-# working from the same definition of a clean tree.
+# records are flagged here rather than in each model script, and the age models
+# filter on `growth_qc_pass`. Computing it once keeps every model working from the
+# same definition of a clean record.
 #
-# A tree passes only if all successive intervals are plausible:
+# An interval qualifies if none of these flags is set:
 #   growth_flag    DBH growth > 4 cm/yr, or exactly zero
-#   delta_flag     gap between measurements > 2 years
+#   delta_flag     gap between measurements of 2 years or less
 #   delta_dbh_flag DBH did not increase
 #
-# Trees with fewer than two dated measurements cannot be screened and do not pass.
+# A record passes (growth_qc_pass = TRUE) if it is the start or end of a qualifying
+# interval, so the age models draw each tree's record only from qualifying
+# intervals. Trees with no qualifying interval, including trees with fewer than two
+# dated measurements, have no passing records.
+wca_clean <- wca_clean |> mutate(rec_id = row_number())
+
 wca_rates <- wca_clean |>
   group_by(spp, tree_id) |>
   filter(n() >= 2, !is.na(age)) |>
@@ -75,7 +80,8 @@ wca_rates <- wca_clean |>
   mutate(
     delta_days   = as.numeric(difftime(date, lag(date), units = "days")),
     delta_yrs    = delta_days / 365.25,
-    delta_dbh_cm = dbh - lag(dbh)
+    delta_dbh_cm = dbh - lag(dbh),
+    start_rec_id = lag(rec_id)
   ) |>
   ungroup() |>
   mutate(
@@ -86,16 +92,19 @@ wca_rates <- wca_clean |>
   ) |>
   filter(!is.na(delta_yrs), is.finite(delta_yrs), is.finite(delta_dbh_cm))
 
-clean_tree_ids <- wca_rates |>
-  filter(growth_flag == FALSE, delta_flag == FALSE, delta_dbh_flag == FALSE) |>
-  distinct(tree_id)
+qual_intervals <- wca_rates |>
+  filter(growth_flag == FALSE, delta_flag == FALSE, delta_dbh_flag == FALSE)
+
+qual_rec_ids <- unique(c(qual_intervals$rec_id, qual_intervals$start_rec_id))
 
 wca_clean <- wca_clean |>
-  mutate(growth_qc_pass = tree_id %in% clean_tree_ids$tree_id)
+  mutate(growth_qc_pass = rec_id %in% qual_rec_ids) |>
+  select(-rec_id)
 
-message(sprintf("growth QC: %s of %s trees pass",
-                format(n_distinct(clean_tree_ids$tree_id), big.mark = ","),
-                format(n_distinct(wca_clean$tree_id), big.mark = ",")))
+message(sprintf("growth QC: %s of %s trees have a qualifying interval (%s records pass)",
+                format(n_distinct(qual_intervals$tree_id), big.mark = ","),
+                format(n_distinct(wca_clean$tree_id), big.mark = ","),
+                format(length(qual_rec_ids), big.mark = ",")))
 
 # check fractions and counts of anomalous points by species
 wca_clean |>

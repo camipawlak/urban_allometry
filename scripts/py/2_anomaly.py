@@ -409,6 +409,26 @@ with redirect_ctx:
     print(summary_df)
     print(f"\nWrote report: {report_summary}")
 
+    # %% Records flagged at a range of thresholds (used to choose the threshold;
+    # only the threshold set above is applied to the data)
+    sweep = [0.70, 0.75, 0.80, 0.85, 0.90, 0.95]
+    sweep_rows = []
+    for model_name, (n_species, n_rows) in models_fitted.items():
+        scores = df_ann[f"{model_name}_anom_score"]
+        for t in sweep:
+            n_flagged = int((scores > t).sum())
+            sweep_rows.append({
+                "model": model_name,
+                "threshold": t,
+                "rows_scored": n_rows,
+                "rows_flagged": n_flagged,
+                "pct_flagged": round(100 * n_flagged / n_rows, 4) if n_rows > 0 else 0,
+            })
+    sweep_df = pd.DataFrame(sweep_rows)
+    sweep_df.to_csv(report_dir / "outlier_counts_by_threshold.csv", index=False)
+    print("\nRecords flagged by threshold (applied threshold: " + str(threshold) + "):")
+    print(sweep_df.to_string(index=False))
+
     # %% Save annotated dataset
     log_print(f"\n{'='*80}")
     log_print("Step: Save outputs")

@@ -55,7 +55,9 @@ wca_rates_clean <- wca_rates %>% filter(growth_flag == F, delta_flag == F, delta
   filter(spp %in% spp_of_interest,
          dbh > 2.54) %>%
   group_by(spp) %>%
-  summarize(median_growth_rate_cm_per_year = median(growth_rate))
+  summarize(median_growth_rate_cm_per_year = median(growth_rate),
+            n_trees = n_distinct(tree_id),   # trees contributing at least one qualifying interval
+            n_intervals = n())               # qualifying intervals used for the median
 
 
 # ── Frost-free days standardization ──────────────────────────────────────────

@@ -1,0 +1,146 @@
+---
+title: "Growth-rate screen: exclusion counts and sensitivity"
+output: html_document
+---
+
+Requires `data/_processed/wca-partitions.RData` built from the public data (see README) and `_zenodo/wca_inventory_public.csv`. Writes to `rslt/growth-screen-sensitivity/`.
+
+```{r setup, message = FALSE}
+library(tidyverse)
+library(lme4)
+library(here)
+
+out <- here("rslt/growth-screen-sensitivity")
+dir.create(out, showWarnings = FALSE)
+load(here("data/_processed/wca-partitions.RData"))
+wca_train <- wca_train |> mutate(rid = paste0("t", row_number()))
+wca_val   <- wca_val   |> mutate(rid = paste0("v", row_number()))
+ctl <- lmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e6))
+```
+
+## Age models
+
+Intervals as in `scripts/r/make-partitions.R`. A qualifying interval has a DBH increase of at most 4 cm/yr over more than 2 years.
+
+```{r age-screen}
+iv <- bind_rows(wca_train, wca_val) |>
+  group_by(spp, tree_id) |>
+  filter(n() >= 2, !is.na(age)) |>
+  arrange(date, .by_group = TRUE) |>
+  mutate(start_rid = lag(rid),
+         yrs = as.numeric(difftime(date, lag(date), units = "days")) / 365.25,
+         d_dbh = dbh - lag(dbh)) |>
+  ungroup() |>
+  filter(is.finite(yrs), is.finite(d_dbh)) |>
+  mutate(ok = d_dbh > 0 & d_dbh / yrs <= 4 & yrs > 2)
+
+pass_any <- unique(iv$tree_id[iv$ok])
+pass_all <- setdiff(unique(iv$tree_id), iv$tree_id[!iv$ok])
+qual     <- unique(c(iv$rid[iv$ok], iv$start_rid[iv$ok]))
+
+tibble(trees_with_age = n_distinct(bind_rows(wca_train, wca_val) |> filter(!is.na(age)) |> pull(tree_id)),
+       screened = n_distinct(iv$tree_id), pass_any = length(pass_any), pass_all = length(pass_all)) |>
+  write_csv(file.path(out, "age-screen-counts.csv")) |> print()
+```
+
+Three variants: (1) published, at least one qualifying interval, random record; (2) at least one qualifying interval, record drawn from a qualifying interval; (3) every interval qualifies, random record.
+
+```{r age-sensitivity}
+set.seed(22626)
+one <- wca_train |> group_by(tree_id) |> slice_sample(n = 1) |> ungroup()
+set.seed(22626)
+one_qual <- wca_train |> filter(rid %in% qual) |> group_by(tree_id) |> slice_sample(n = 1) |> ungroup()
+
+variants <- list(published      = filter(one, tree_id %in% pass_any),
+                 qual_record    = one_qual,
+                 all_intervals  = filter(one, tree_id %in% pass_all))
+
+fit <- function(d, y) {
+  d <- d |> filter(!age_dbh_height_is_anom, !is.na(age), !is.na(.data[[y]])) |>
+    add_count(spp) |> filter(n >= 30)
+  f <- lmer(as.formula(paste0("log(", y, ") ~ log(age) + (1 + log(age) | spp)")), data = d, control = ctl)
+  X <- cbind(1, log(c(5, 10, 20)))
+  eta <- drop(X %*% fixef(f)); se <- sqrt(diag(X %*% as.matrix(vcov(f)) %*% t(X)))
+  tibble(age = c(5, 10, 20), n_trees = nrow(d), n_species = n_distinct(d$spp),
+         intercept = fixef(f)[[1]], slope = fixef(f)[[2]],
+         pred = exp(eta), lo95 = exp(eta - 1.96 * se), hi95 = exp(eta + 1.96 * se))
+}
+
+sens <- map_dfr(c(dbh = "dbh", height = "height"), \(y) imap_dfr(variants, \(d, v) fit(d, y) |> mutate(variant = v)), .id = "model") |>
+  group_by(model, age) |>
+  mutate(pct_vs_published = 100 * (pred / pred[variant == "published"] - 1),
+         in_published_ci = pred >= lo95[variant == "published"] & pred <= hi95[variant == "published"]) |>
+  ungroup()
+
+write_csv(sens, file.path(out, "age-screen-sensitivity.csv"))
+sens
+```
+
+## Species growth rates
+
+Intervals as in `scripts/r/dbh-growth-rates.R`.
+
+```{r growth-rates}
+gr <- read_csv(here("_zenodo/wca_inventory_public.csv"), show_col_types = FALSE) |>
+  select(tree_id, spp = scientific_name_clean, date = date_worked_bill, dbh = dbh_cm_bill) |>
+  group_by(spp, tree_id) |>
+  filter(n() >= 2) |>
+  mutate(yrs = as.numeric(difftime(date, lag(date), units = "days")) / 365.25,
+         d_dbh = dbh - lag(dbh)) |>
+  ungroup() |>
+  filter(is.finite(yrs), is.finite(d_dbh)) |>
+  mutate(rate = d_dbh / yrs)
+
+kept <- filter(gr, rate > 0, rate <= 4, yrs > 2, d_dbh > 0, dbh > 2.54)
+
+fails <- list(gap_2yr_or_less = gr$yrs <= 2, zero_change = gr$rate == 0, over_4cm_yr = gr$rate > 4,
+              dbh_decrease = gr$d_dbh < 0, end_dbh_1in_or_less = gr$dbh <= 2.54)
+bind_rows(tibble(criterion = "all_intervals", intervals = nrow(gr), trees = n_distinct(gr$tree_id)),
+          imap_dfr(fails, \(x, k) tibble(criterion = k, intervals = sum(x, na.rm = TRUE), trees = n_distinct(gr$tree_id[which(x)]))),
+          tibble(criterion = "kept", intervals = nrow(kept), trees = n_distinct(kept$tree_id))) |>
+  write_csv(file.path(out, "growth-exclusions.csv")) |> print()
+
+per_species <- kept |>
+  group_by(spp, tree_id) |> mutate(tree_median = median(rate)) |>
+  group_by(spp) |>
+  summarise(median_rate = median(rate), n_intervals = n(), n_trees = n_distinct(tree_id),
+            median_of_tree_medians = median(tree_median[!duplicated(tree_id)]))
+write_csv(per_species, file.path(out, "growth-per-species.csv"))
+
+c(share_trees_one_interval = mean(table(kept$tree_id) == 1),
+  per_tree_vs_pooled_median_diff = median(per_species$median_of_tree_medians - per_species$median_rate),
+  per_tree_vs_pooled_max_abs_diff = max(abs(per_species$median_of_tree_medians - per_species$median_rate)))
+```
+
+```{r age-sensitivity-figure, fig.width = 7, fig.height = 3.5}
+lab  <- c(published = "Published", qual_record = "Record from qualifying interval",
+          all_intervals = "All intervals qualify")
+mlab <- c(dbh = "DBH (cm)", height = "Height (m)")
+
+curves <- sens |>
+  distinct(model, variant, intercept, slope) |>
+  crossing(age = seq(1, 25, by = 0.25)) |>
+  mutate(pred = exp(intercept + slope * log(age)),
+         variant = factor(lab[variant], levels = lab),
+         model = factor(mlab[model], levels = mlab))
+
+ci <- sens |>
+  filter(variant == "published") |>
+  mutate(model = factor(mlab[model], levels = mlab))
+
+fig <- ggplot(curves, aes(age, pred)) +
+  geom_errorbar(data = ci, aes(x = age, ymin = lo95, ymax = hi95), inherit.aes = FALSE,
+                width = 0.8, color = "#2E8B57") +
+  geom_line(aes(color = variant, linetype = variant, linewidth = variant)) +
+  scale_color_manual(values = c("#2E8B57", "grey50", "grey30")) +
+  scale_linetype_manual(values = c("solid", "solid", "dashed")) +
+  scale_linewidth_manual(values = c(1.1, 0.6, 0.6)) +
+  facet_wrap(~ model, scales = "free_y") +
+  labs(x = "Estimated time since planting (years)", y = NULL,
+       color = NULL, linetype = NULL, linewidth = NULL) +
+  theme_classic(base_size = 11) +
+  theme(legend.position = "bottom")
+
+ggsave(file.path(out, "age-screen-sensitivity.png"), fig, width = 7, height = 3.5, dpi = 300)
+fig
+```

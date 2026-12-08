@@ -1,0 +1,118 @@
+---
+title: "Species-specific prediction error and residual diagnostics"
+output: html_document
+---
+
+Requires `data/_processed/wca-partitions.RData` built from the public data (see README). Writes to `rslt/species-prediction-error/`. Fits all four models with the same data filters and model calls as the model scripts; the DBH–height model is large and takes a while.
+
+```{r setup, message = FALSE}
+library(tidyverse)
+library(lme4)
+library(here)
+
+out <- here("rslt/species-prediction-error")
+dir.create(out, showWarnings = FALSE)
+load(here("data/_processed/wca-partitions.RData"))
+ctl <- lmerControl(optimizer = "bobyqa", optCtrl = list(maxfun = 2e6))
+
+# one record per tree, same seed and calls as every model script
+set.seed(22626)
+train <- wca_train |> group_by(tree_id) |> slice_sample(n = 1) |> ungroup()
+val   <- wca_val   |> group_by(tree_id) |> slice_sample(n = 1) |> ungroup()
+
+# age models: draw only from records passing the growth-rate screen, as in age-dbh-model.R
+set.seed(22626)
+train_age <- wca_train |> filter(growth_qc_pass) |> group_by(tree_id) |> slice_sample(n = 1) |> ungroup()
+val_age   <- wca_val   |> filter(growth_qc_pass) |> group_by(tree_id) |> slice_sample(n = 1) |> ungroup()
+```
+
+## Training data, test data and models
+
+Training filters and formulas follow each model script. Test sets: DBH–height and DBH–canopy as in their scripts; for the age models, the growth-screened test trees of training species.
+
+```{r models}
+min30 <- function(d, k = 30) d |> add_count(spp, name = "n_spp") |> filter(n_spp >= k) |> select(-n_spp)
+
+specs <- list(
+  `DBH → height` = list(
+    train = train |> filter(!dbh_height_is_anom),
+    test  = function(sp) val |> filter(!dbh_height_is_anom),
+    f = log(height) ~ log(dbh) + (1 + log(dbh) | genus/spp), y = "height"),
+  `DBH → canopy width` = list(
+    train = train |> filter(!dbh_height_canopy_width_is_anom) |> drop_na(dbh, canopy_width_avg_m) |>
+      min30(100) |> rename(canopy = canopy_width_avg_m),
+    test  = function(sp) val |> filter(spp %in% sp, !dbh_height_canopy_width_is_anom) |>
+      rename(canopy = canopy_width_avg_m) |> drop_na(dbh, canopy),
+    f = log(canopy) ~ log(dbh) + (1 + log(dbh) | spp), y = "canopy"),
+  `Age → DBH` = list(
+    train = train_age |> filter(!age_dbh_height_is_anom, !is.na(age)) |> min30(),
+    test  = function(sp) val_age |> filter(spp %in% sp, !age_dbh_height_is_anom, !is.na(age)),
+    f = log(dbh) ~ log(age) + (1 + log(age) | spp), y = "dbh"),
+  `Age → height` = list(
+    train = train_age |> filter(!age_dbh_height_is_anom, !is.na(age), !is.na(height)) |> min30(),
+    test  = function(sp) val_age |> filter(spp %in% sp, !age_dbh_height_is_anom, !is.na(age), !is.na(height)),
+    f = log(height) ~ log(age) + (1 + log(age) | spp), y = "height")
+)
+
+fits <- map(specs, \(s) lmer(s$f, data = s$train, control = ctl))
+```
+
+## Held-out RMSPE by species
+
+```{r rmspe}
+pred_test <- imap_dfr(specs, \(s, m) {
+  te <- s$test(unique(s$train$spp))
+  te |> mutate(model = m, obs = .data[[s$y]],
+               pred = predict(fits[[m]], newdata = te, allow.new.levels = TRUE))
+})
+
+rmspe_spp <- pred_test |>
+  group_by(model, spp) |>
+  summarise(n_test = n(),
+            rmspe_log = sqrt(mean((pred - log(obs))^2)),
+            rmspe_original = sqrt(mean((exp(pred) - obs)^2)), .groups = "drop") |>
+  left_join(imap_dfr(specs, \(s, m) count(s$train, spp, name = "n_train") |> mutate(model = m)),
+            by = c("model", "spp"))
+write_csv(rmspe_spp, file.path(out, "rmspe-by-species.csv"))
+
+# overall test RMSPE, to compare with Table 2
+pred_test |> group_by(model) |>
+  summarise(n_test = n(), rmspe_log = sqrt(mean((pred - log(obs))^2)),
+            rmspe_original = sqrt(mean((exp(pred) - obs)^2)))
+```
+
+```{r rmspe-figure, fig.width = 7, fig.height = 6}
+fig_rmspe <- ggplot(rmspe_spp, aes(n_train, rmspe_log, size = n_test)) +
+  geom_point(color = "#2E8B57", alpha = 0.5) +
+  scale_x_log10(labels = scales::comma) +
+  scale_size_area(max_size = 4, breaks = c(100, 1000, 10000), labels = scales::comma) +
+  facet_wrap(~ factor(model, levels = names(specs)), scales = "free_y") +
+  expand_limits(y = 0) +
+  labs(x = "Training sample size (trees per species, log scale)",
+       y = "Held-out RMSPE (log scale)", size = "Test trees per species") +
+  theme_classic(base_size = 11) + theme(legend.position = "bottom")
+ggsave(file.path(out, "rmspe-by-species.png"), fig_rmspe, width = 7, height = 6, dpi = 300)
+fig_rmspe
+```
+
+## Residual diagnostics
+
+Training residuals for each model. Up to 20,000 residuals per model are plotted (random sample) so the DBH–height panels stay readable.
+
+```{r residuals, fig.width = 7, fig.height = 9}
+set.seed(1)
+res <- imap_dfr(fits, \(f, m) tibble(model = m, fitted = fitted(f), resid = resid(f)) |>
+                  slice_sample(n = min(20000, length(fitted(f))))) |>
+  mutate(model = factor(model, levels = names(specs)))
+
+fig_resid <- cowplot::plot_grid(
+  ggplot(res, aes(fitted, resid)) + geom_point(alpha = 0.1, size = 0.4) +
+    geom_hline(yintercept = 0, color = "#2E8B57") + facet_wrap(~ model, ncol = 1, scales = "free") +
+    labs(x = "Fitted (log scale)", y = "Residual") + theme_classic(base_size = 10),
+  ggplot(res, aes(sample = resid)) + stat_qq(size = 0.4, alpha = 0.2) + stat_qq_line(color = "#2E8B57") +
+    facet_wrap(~ model, ncol = 1, scales = "free") +
+    labs(x = "Theoretical quantile", y = "Sample quantile") + theme_classic(base_size = 10),
+  ncol = 2)
+ggsave(file.path(out, "residual-diagnostics.png"), fig_resid, width = 7, height = 9, dpi = 300)
+fig_resid
+```

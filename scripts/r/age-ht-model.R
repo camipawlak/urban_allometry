@@ -23,13 +23,15 @@ load('data/_processed/wca-partitions.RData')
 
 # Collapse to one record per tree before any modelling. The partition file retains
 # repeated measures so that dbh-growth-rates.R can compute growth from them; those
-# repeated measures must not enter a model fit. The seed is fixed so that every model
-# script draws the same record per tree, and so that runs are reproducible.
+# repeated measures must not enter a model fit. Records are first restricted to those
+# passing the growth-rate screen (start or end of a qualifying interval; see
+# make-partitions.R), in both training and test data, so each tree's record is drawn
+# only from qualifying intervals. The seed is fixed so that runs are reproducible.
 set.seed(22626)
-wca_train <- wca_train |> group_by(tree_id) |> slice_sample(n = 1) |> ungroup()
-wca_val   <- wca_val   |> group_by(tree_id) |> slice_sample(n = 1) |> ungroup()
+wca_train <- wca_train |> filter(growth_qc_pass) |> group_by(tree_id) |> slice_sample(n = 1) |> ungroup()
+wca_val   <- wca_val   |> filter(growth_qc_pass) |> group_by(tree_id) |> slice_sample(n = 1) |> ungroup()
 
-# drop trees failing the growth-rate quality screen (see make-partitions.R),
+# drop records failing the growth-rate quality screen (see make-partitions.R),
 # anomalies, records missing age or height, and species with fewer than min_n observations
 min_n <- 30
 age_ht_data <- wca_train |>
