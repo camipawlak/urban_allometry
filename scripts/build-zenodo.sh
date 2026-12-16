@@ -37,6 +37,20 @@ for f in "${USFS_FILES[@]}"; do
   [ -f "$USFS/$f" ] || { echo "missing: $USFS/$f" >&2; exit 1; }
 done
 
+# Rebuild only when the contents would actually change. zip records timestamps,
+# so an unconditional rebuild yields a new md5 for identical content, which would
+# imply a re-upload of a file that has not changed.
+if [ -f "$OUT/usfs-rds-2016-0005.zip" ]; then
+  _a="$(mktemp -d)"; _b="$(mktemp -d)"
+  unzip -q -o "$OUT/usfs-rds-2016-0005.zip" -d "$_a" 2>/dev/null || true
+  cp -Rp "$USFS_ROOT" "$_b/RDS-2016-0005"; find "$_b" -name '.DS_Store' -delete
+  if diff -qr "$_a" "$_b" >/dev/null 2>&1; then
+    echo "keeping $OUT/usfs-rds-2016-0005.zip (contents unchanged)"
+    SKIP_USFS_ZIP=1
+  fi
+fi
+
+if [ "${SKIP_USFS_ZIP:-0}" != "1" ]; then
 echo "building $OUT/usfs-rds-2016-0005.zip ..."
 # ship RDS-2016-0005 whole and unmodified: all nine TS tables plus the official
 # metadata and the Jan 2020 errata, so the deposition carries the citable unit.
@@ -46,6 +60,7 @@ find "$usfs_tmp" -name '.DS_Store' -delete
 ( cd "$usfs_tmp" && zip -q -r -X out.zip RDS-2016-0005 )
 mv "$usfs_tmp/out.zip" "$OUT/usfs-rds-2016-0005.zip"
 rm -rf "$usfs_tmp"
+fi
 
 sum()  { md5 -q "$1" 2>/dev/null || md5sum "$1" | cut -d' ' -f1; }
 hsize(){
@@ -90,6 +105,17 @@ cat <<'FILENOTES'
                                unmodified: nine data tables, official metadata,
                                and the January 2020 errata.
 
+VERSION NOTES
+
+FILENOTES
+
+# changelog lives in a tracked file so it is versioned with the repo
+if [ -f ZENODO_VERSIONS.md ]; then
+  sed -n '/^  [0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}$/,$p' ZENODO_VERSIONS.md
+  echo
+fi
+
+cat <<'FILENOTES'
 PROVENANCE
 
   Tree records were contributed by West Coast Arborists, Inc. (WCA) from their
