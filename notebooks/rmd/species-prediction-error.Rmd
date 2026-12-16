@@ -85,7 +85,7 @@ pred_test |> group_by(model) |>
 fig_rmspe <- ggplot(rmspe_spp, aes(n_train, rmspe_log, size = n_test)) +
   geom_point(color = "#2E8B57", alpha = 0.5) +
   scale_x_log10(labels = scales::comma) +
-  scale_size_area(max_size = 4, breaks = c(100, 1000, 10000), labels = scales::comma) +
+  scale_size(range = c(1.2, 6), trans = "log10", breaks = c(100, 1000, 10000), labels = scales::comma) +
   facet_wrap(~ factor(model, levels = names(specs)), scales = "free_y") +
   expand_limits(y = 0) +
   labs(x = "Training sample size (trees per species, log scale)",

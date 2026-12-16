@@ -146,11 +146,11 @@ combined <- panels[[1]] + panels[[2]] + panels[[3]] +
   plot_layout(nrow = 1) +
   plot_annotation(
     title    = "Percent difference of inventory vs. USFS predicted heights",
-    theme    = theme(plot.title   = element_text(face = "bold", size = 18),
+    theme    = theme(plot.title   = element_text(face = "bold", size = 12),
                      axis.text = element_text(size = 20)))
 
 # three panels across the full text width
-save_fig(combined, file.path(OUT_DIR, "pct_diff_patchwork.png"), height = 2.6)
+save_fig(combined, file.path(OUT_DIR, "pct_diff_patchwork.png"), height = 4.5)
 
 message("percent_difference_lines: wrote ",
         file.path(OUT_DIR, "pct_diff_patchwork.png"))

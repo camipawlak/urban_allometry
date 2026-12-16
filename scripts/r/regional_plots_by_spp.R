@@ -668,6 +668,9 @@ write_csv(ts6_cov, "_figures/species_usfs_eq_coverage.csv")
 ## =============================================================================
 ## Plot function (same as pooled_plots_by_spp, plus the TS6 layer + third coverage line)
 ## =============================================================================
+## largest DBH (in) shown in the regional plots; set before sourcing to change
+if (!exists("X_MAX_IN")) X_MAX_IN <- 50
+
 species_plot_ts6 <- function(focus, dat = with_facet, lines = line_reg,
                              cov_ts6 = ts6_cov, apps = apps_rect,
                              min_usfs = MIN_USFS_HOLDOUT_PER_REGION) {
@@ -715,6 +718,13 @@ species_plot_ts6 <- function(focus, dat = with_facet, lines = line_reg,
   pts_1 <- pts |>
     distinct(facet_region, data_source, tree_id,
              dbh_inch, tree_height_ft, status)
+
+  ## clip the display at X_MAX_IN inches DBH (points, curves and usage band),
+  ## so a few very large trees do not stretch the axis and the curves.
+  ## Display only: the coverage stats above use all points.
+  pts_1 <- pts_1 |> filter(dbh_inch <= X_MAX_IN)
+  lin   <- lin   |> filter(dbh_inch <= X_MAX_IN)
+  rect  <- rect  |> mutate(xmax = pmin(xmax, X_MAX_IN))
   
   ggplot(pts_1, aes(dbh_inch, tree_height_ft)) +
     ## application-range band: fill mapped through alpha so it gets a legend key

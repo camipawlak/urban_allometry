@@ -1,4 +1,4 @@
-Run timestamp: 2026-05-08T10:23:46-07:00
+Run timestamp: 2026-12-08T13:36:14-08:00
 --------------------------------------------------------------------------------
 Using data_dir  : data\_processed
 Using out_dir   : data\_processed
@@ -10,7 +10,7 @@ Canopy path     : data\_raw\canopy_data.csv
 Log file        : data\processing-log\2_anomaly-log.txt
 Threshold       : 0.85
 Min points/spec : 5
-Loaded 2,252,926 rows
+Loaded 2,263,235 rows
 Columns: ['row_id', 'tree_id', 'scientific_name_clean', 'genus', 'date_worked_bill', 'dbh_cm_bill', 'height_m_bill', 'latitude_bill', 'longitude_bill', 'tree_age_days', 'tree_age_yrs']
 
 ================================================================================
@@ -24,11 +24,11 @@ WARNING: canopy file has 1 duplicate row_id values; keeping first.
 All canopy columns: ['poly_id', 'canopy_year', 'poly_idx', 'index_pt', 'tree_id', 'scientific_name_clean', 'date_worked_bill', 'dbh_cm_bill', 'height_m_bill', 'latitude_bill', 'longitude_bill', 'tree_age_days', 'tree_age_yrs', 'canopy_width_ew_m', 'canopy_width_ns_m', 'canopy_width_avg_m', 'canopy_area_m2', 'canopy_area_ft2', 'canopy_width_ew_ft', 'canopy_width_ns_ft', 'canopy_width_avg_ft', 'area_m2', 'perim_m', 'thinness']
 New canopy columns to add: ['poly_id', 'canopy_year', 'poly_idx', 'index_pt', 'canopy_width_ew_m', 'canopy_width_ns_m', 'canopy_width_avg_m', 'canopy_area_m2', 'canopy_area_ft2', 'canopy_width_ew_ft', 'canopy_width_ns_ft', 'canopy_width_avg_ft', 'area_m2', 'perim_m', 'thinness']
 Merging 15 new canopy columns: ['poly_id', 'canopy_year', 'poly_idx']...
-Merge successful. Added 15 columns: ['canopy_width_ns_ft', 'canopy_width_avg_m', 'canopy_width_ns_m', 'canopy_area_m2', 'canopy_year']...
+Merge successful. Added 15 columns: ['canopy_width_avg_ft', 'canopy_area_ft2', 'index_pt', 'canopy_year', 'canopy_width_ew_m']...
 Columns after merge: ['row_id', 'tree_id', 'scientific_name_clean', 'genus', 'date_worked_bill', 'dbh_cm_bill', 'height_m_bill', 'latitude_bill', 'longitude_bill', 'tree_age_days', 'tree_age_yrs', 'poly_id', 'canopy_year', 'poly_idx', 'index_pt', 'canopy_width_ew_m', 'canopy_width_ns_m', 'canopy_width_avg_m', 'canopy_area_m2', 'canopy_area_ft2', 'canopy_width_ew_ft', 'canopy_width_ns_ft', 'canopy_width_avg_ft', 'area_m2', 'perim_m', 'thinness']
 
 --- Canopy merge diagnostics ---
-Input rows: 2252926 Merged rows: 2252926
+Input rows: 2263235 Merged rows: 2263235
 Rows with ANY canopy value: 28060 (1.2%)
 --- end diagnostics ---
 
@@ -42,39 +42,64 @@ Fitting model: dbh_height with features ['dbh_cm_bill', 'height_m_bill']
 
 Fitting model: dbh_height (features: dbh_cm_bill, height_m_bill)
   Fitted species: 198
-  Scored rows   : 2,252,926 / 2,252,926
+  Scored rows   : 2,263,235 / 2,263,235
 
 Fitting model: age_dbh_height with features ['tree_age_yrs', 'dbh_cm_bill', 'height_m_bill']
 
 Fitting model: age_dbh_height (features: tree_age_yrs, dbh_cm_bill, height_m_bill)
   Fitted species: 151
-  Scored rows   : 190,296 / 2,252,926
+  Scored rows   : 192,069 / 2,263,235
 
 Fitting model: dbh_height_canopy_width with features ['dbh_cm_bill', 'height_m_bill', 'canopy_width_avg_m']
 
 Fitting model: dbh_height_canopy_width (features: dbh_cm_bill, height_m_bill, canopy_width_avg_m)
   Fitted species: 140
-  Scored rows   : 27,964 / 2,252,926
+  Scored rows   : 27,964 / 2,263,235
 
 Fitting model: dbh_height_canopy_area with features ['dbh_cm_bill', 'height_m_bill', 'canopy_area_m2']
 
 Fitting model: dbh_height_canopy_area (features: dbh_cm_bill, height_m_bill, canopy_area_m2)
   Fitted species: 140
-  Scored rows   : 27,964 / 2,252,926
+  Scored rows   : 27,964 / 2,263,235
 
 Model Summary:
-                     model  species_fitted  ...  rows_flagged  pct_flagged
-0               dbh_height             198  ...           363     0.000161
-1           age_dbh_height             151  ...            19     0.000008
-2  dbh_height_canopy_width             140  ...             6     0.000003
-3   dbh_height_canopy_area             140  ...             5     0.000002
-
-[4 rows x 5 columns]
+                     model  species_fitted  rows_scored  rows_flagged  pct_flagged
+0               dbh_height             198      2263235           346     0.000153
+1           age_dbh_height             151       192069            17     0.000008
+2  dbh_height_canopy_width             140        27964             6     0.000003
+3   dbh_height_canopy_area             140        27964             5     0.000002
 
 Wrote report: data\_reports\outlier_summary_multimodel.csv
+
+Records flagged by threshold (applied threshold: 0.85):
+                  model  threshold  rows_scored  rows_flagged  pct_flagged
+             dbh_height       0.70      2263235          3019       0.1334
+             dbh_height       0.75      2263235          1288       0.0569
+             dbh_height       0.80      2263235           661       0.0292
+             dbh_height       0.85      2263235           346       0.0153
+             dbh_height       0.90      2263235            51       0.0023
+             dbh_height       0.95      2263235             1       0.0000
+         age_dbh_height       0.70       192069           616       0.3207
+         age_dbh_height       0.75       192069           228       0.1187
+         age_dbh_height       0.80       192069            87       0.0453
+         age_dbh_height       0.85       192069            17       0.0089
+         age_dbh_height       0.90       192069             1       0.0005
+         age_dbh_height       0.95       192069             0       0.0000
+dbh_height_canopy_width       0.70        27964            75       0.2682
+dbh_height_canopy_width       0.75        27964            20       0.0715
+dbh_height_canopy_width       0.80        27964             9       0.0322
+dbh_height_canopy_width       0.85        27964             6       0.0215
+dbh_height_canopy_width       0.90        27964             2       0.0072
+dbh_height_canopy_width       0.95        27964             0       0.0000
+ dbh_height_canopy_area       0.70        27964           104       0.3719
+ dbh_height_canopy_area       0.75        27964            29       0.1037
+ dbh_height_canopy_area       0.80        27964            10       0.0358
+ dbh_height_canopy_area       0.85        27964             5       0.0179
+ dbh_height_canopy_area       0.90        27964             1       0.0036
+ dbh_height_canopy_area       0.95        27964             0       0.0000
 
 ================================================================================
 Step: Save outputs
 Output path: data\_processed\wca_filtered_annotated.csv
-[OK] Saved annotated dataset: 2,252,926 rows, 34 columns
+[OK] Saved annotated dataset: 2,263,235 rows, 34 columns
 ================================================================================

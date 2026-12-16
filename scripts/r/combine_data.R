@@ -233,7 +233,6 @@ inv_trees <- inv_raw |>
     region_name    = NA_character_,
     city           = NA_character_,
     state          = "CA",
-    any_of(c("lat", "lon")),   # absent in the public release; passthrough only
     dbh_cm         = dbh,
     height_m       = height,
     dbh_inch       = dbh    / CM_PER_IN,
