@@ -202,7 +202,7 @@ p_cv <- ggplot(cov_cv, aes(x = coverage, y = ScientificName)) +
   geom_point(aes(color = data_source, shape = data_source), size = 3, alpha = 0.9) +
   scale_color_manual(values = src_colors, name = "Data Source") +
   scale_shape_manual(values = src_shapes, name = "Data Source") +
-  scale_x_continuous(labels = scales::label_percent(scale = 1, accuracy = 1)) +
+  scale_x_continuous(labels = scales::label_percent(accuracy = 1)) +
   facet_wrap(~ facet_lab) +
   labs(
     x = "Coverage (points inside 95% PI)", y = NULL,
